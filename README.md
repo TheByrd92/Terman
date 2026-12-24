@@ -447,6 +447,15 @@ exactly as it was.
 prefix stripped. That's why the stem is the profile name and not a counter — and it means
 the name is now durable, where an ordinary tab's name dies with the window.
 
+**Claude Code's working/idle indicator still shows.** A program's own title goes to its
+tmux *pane*, which `#S (#W)` never reads, so Claude Code's spinner (working) and `✳` (idle)
+would otherwise disappear. While the pane is running `claude`, the label becomes
+`#T (#S)` instead, e.g. `✳ Fix the login bug (main)`, with the glyph first so a narrow
+tab can't clip it. It goes back to `#S (#W)` when Claude exits. Other programs' titles
+are still ignored, since shells like MSYS2 bash write the cwd there on every prompt.
+To get the same on a remote box, use this `set-titles-string` in the setup below:
+`"#{?#{m:*claude,#{pane_current_command}},#h: #T (#S),#h: #S (#W)}"`.
+
 **Renaming works differently in a wrapped tab.** `printf '\033]0;deploy\007'` won't stick,
 because tmux rewrites the title on its own schedule. Use `tmux rename-session deploy`
 instead — which renames the session and the tab together, and survives a restart.

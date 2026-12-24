@@ -100,7 +100,8 @@ function prettyTitle(raw, session) {
 }
 
 /**
- * A leading "host: " on a tmux title (from set-titles-string "#h: #S (#W)") is the
+ * A leading "host: " on a tmux title (from set-titles-string "#h: #S (#W)", or
+ * "#h: #T (#S)" while Claude Code runs -- see TITLE_FORMAT in tmux.js) is the
  * least interesting part on a narrow tab -- you already know which box you opened,
  * and an IP eats the width the session name needs. Drop it from the label; the full
  * title including the host stays in the tab tooltip.

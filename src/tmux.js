@@ -234,6 +234,25 @@ function chooseSession(profile, sessions, claimed = new Set()) {
  * user runs outside it. Without this the tab would go *quieter* than an unwrapped one,
  * since tmux swallows the inner program's title and emits nothing of its own.
  */
+/**
+ * The title tmux hands the tab.
+ *
+ * Normally `#h: #S (#W)`. But a program's own title lands on its *pane* (`#T`), which
+ * that string never reads -- so Claude Code's working/idle indicator (a spinner glyph
+ * while it works, `✳` when it's waiting on you) vanished inside a tmux-backed tab. When
+ * the pane is running Claude, the pane title leads instead, glyph first so the tab's
+ * ellipsis can't clip it. tmux re-sends the title on every pane-title change, so the tab
+ * tracks the spinner live and falls back to the normal label when Claude exits.
+ *
+ * Not `#T` for every pane: shells set it too (MSYS2's PS1 writes the cwd on every
+ * prompt), and that would bury the session name in path noise. pane_current_command
+ * is argv[0], so it can be `claude`, `./claude` or a full path -- hence the globs.
+ * No commas or single quotes allowed here: commas split tmux conditionals and the
+ * string is single-quoted inside attachCommand.
+ */
+const CLAUDE_PANE = '#{||:#{m:*claude,#{pane_current_command}},#{m:*claude.exe,#{pane_current_command}}}';
+const TITLE_FORMAT = `#{?${CLAUDE_PANE},#h: #T (#S),#h: #S (#W)}`;
+
 function attachCommand(session) {
   const s = sanitizeName(session);
   return [
@@ -243,7 +262,7 @@ function attachCommand(session) {
     `tmux new-session -d -A -s ${s}`,
     `tmux set-option -t ${s} ${OWNER_OPT} 1`,
     `tmux set-option -t ${s} set-titles on`,
-    `tmux set-option -t ${s} set-titles-string '#h: #S (#W)'`,
+    `tmux set-option -t ${s} set-titles-string '${TITLE_FORMAT}'`,
     `exec tmux attach-session -t ${s}`,
   ].join('; ');
 }
@@ -333,5 +352,6 @@ module.exports = {
   chooseSession,
   OWNER_OPT,
   TMUX_PATH,
+  TITLE_FORMAT,
   SHELL_BASENAMES,
 };
