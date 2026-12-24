@@ -33,18 +33,18 @@ jobs:
       contents: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
 
       # Electron is ~270 MB per build; without this every run re-downloads it.
       - name: Cache Electron downloads
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~\AppData\Local\electron\Cache
@@ -133,7 +133,7 @@ jobs:
       # Downloadable from the run's summary page. upload-artifact always zips,
       # so this lands as a .zip containing all three files.
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Terman-${{ steps.meta.outputs.version }}-Windows
           path: |
@@ -164,7 +164,7 @@ jobs:
       # The only way to hand out a download link that works without a GitHub account.
       - name: Publish release
         if: steps.bump.outputs.level != 'none' || startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ steps.meta.outputs.version }}
           # Named exactly, one per line: with fail_on_unmatched_files a target that
