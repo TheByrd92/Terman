@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, globalShortcut, dialog, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, globalShortcut, dialog, shell, Menu, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -8,6 +8,7 @@ const { spawnSync } = require('child_process');
 const { Settings } = require('./settings');
 const { SshAgent } = require('./ssh-agent');
 const tmux = require('./tmux');
+const imagePaste = require('./image-paste');
 
 /**
  * node-pty ships a native binary, so `asarUnpack` keeps it outside app.asar -- which
@@ -246,6 +247,10 @@ function createSession(spec = {}, wc = null) {
 
   const args = spec.exe ? (spec.args || []) : ((profile && profile.args) || []);
   const cwd = resolveCwd(spec.cwd, profile);
+  const id = nextId++;
+  // Inherited by everything the tab runs, which is how image paste finds an ssh that was
+  // typed by hand. WSLENV is what lets a variable cross into WSL.
+  const marker = `${process.pid}-${id}`;
   const env = {
     ...process.env,
     ...((!spec.exe && profile && profile.env) || {}),
@@ -253,7 +258,9 @@ function createSession(spec = {}, wc = null) {
     // rather than once per tab. Empty when the agent is off or unavailable.
     ...(sshAgent ? sshAgent.env() : {}),
     TERM: 'xterm-256color',
+    TERMAN_TAB: marker,
   };
+  env.WSLENV = [env.WSLENV, 'TERMAN_TAB/u'].filter(Boolean).join(':');
 
   // Electron leaks these into children and they confuse some shells.
   delete env.ELECTRON_RUN_AS_NODE;
@@ -288,12 +295,13 @@ function createSession(spec = {}, wc = null) {
   }
 
   const proc = pty.spawn(spawnExe, spawnArgs, { name: 'xterm-256color', cols, rows, cwd, env });
-  const id = nextId++;
   debug(`[terman] spawn id=${id} exe=${spawnExe} cwd=${cwd} spec=${JSON.stringify(spec)}`);
   const name = spec.exe ? path.basename(exe) : (profile ? profile.name : path.basename(exe));
 
   sessions.set(id, {
     proc, profileName: name, exe, alive: true, wc,
+    // What image paste needs to work out where this tab is connected.
+    args, env, cwd, marker,
     // Kept so an explicit close can take the tmux session down with the tab.
     profileId: profile ? profile.id : null,
     tmuxSession,
@@ -496,6 +504,30 @@ ipcMain.on('pty:resize', (_e, id, cols, rows) => {
 // The tab's close button. The one path that means "I'm done with this", so it's the one
 // path that takes a tmux session down with it.
 ipcMain.on('pty:kill', (_e, id) => killSession(id, { killTmux: true }));
+
+/** Copy mode. Through the main process because the page's own clipboard API needs a
+ *  permission and focus; CRLF because older Windows apps run bare-LF lines together. */
+ipcMain.handle('clipboard:write', (_e, text) => {
+  const s = String(text);
+  clipboard.writeText(process.platform === 'win32' ? s.replace(/\r?\n/g, '\r\n') : s);
+});
+
+/** Whether there is an image to paste, asked separately so the UI can say "sending". */
+ipcMain.handle('clipboard:has-image', () => !clipboard.readImage().isEmpty());
+
+ipcMain.handle('clipboard:send-image', async (_e, id) => {
+  const s = sessions.get(id);
+  if (!s || !s.alive) return { error: 'That terminal has exited.' };
+  const image = clipboard.readImage();
+  if (image.isEmpty()) return { native: true };
+  try {
+    const res = await imagePaste.send({ ...s, pid: s.proc.pid }, image.toPNG());
+    debug(`[terman] image paste id=${id} ${JSON.stringify(res)}`);
+    return res;
+  } catch (err) {
+    return { error: `Could not send the image: ${err.message}` };
+  }
+});
 
 /** Ctrl+Shift+` — browse for an exe, rooted at the configured folder. */
 ipcMain.handle('dialog:pick-exe', async (e) => {

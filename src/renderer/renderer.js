@@ -339,6 +339,7 @@ function renderStatus() {
 }
 
 function activate(id) {
+  closeCopyMode();
   activeId = id;
   for (const t of tabs) t.pane.classList.toggle('active', t.id === id);
   renderTabs();
@@ -448,7 +449,7 @@ async function closeTab(id) {
   if (activeId === id) {
     const next = tabs[tabs.length - 1];
     if (next) activate(next.id);
-    else { activeId = null; renderTabs(); }
+    else { closeCopyMode(); activeId = null; renderTabs(); }
   } else {
     renderTabs();
   }
@@ -461,6 +462,157 @@ function cycleTab(delta) {
   const i = tabs.findIndex((t) => t.id === activeId);
   activate(tabs[(i + delta + tabs.length) % tabs.length].id);
   return true;
+}
+
+// ---------------------------------------------------------------- copy mode
+
+/**
+ * A frozen, plain-text copy of the active terminal to select from.
+ *
+ * Selecting in the live terminal is unreliable exactly when it matters: tmux and Claude
+ * Code take the mouse for themselves, and output that arrives mid-drag moves the text.
+ * This takes a snapshot instead -- the terminal keeps running underneath, unseen -- and
+ * hands it to a textarea, so the mouse, Shift+arrows and Ctrl+A all behave normally.
+ */
+const cui = {
+  overlay: document.getElementById('copy-mode'),
+  text: document.getElementById('copy-text'),
+};
+
+/** Offsets of what was on screen when the snapshot was taken. */
+let copyScreen = [0, 0];
+
+/** The terminal's text, with lines xterm wrapped to fit joined back into one. */
+function snapshot(term) {
+  const buf = term.buffer.active;
+  const lines = [];
+  let first = 0;
+  let last = 0;
+  for (let y = 0; y < buf.length; y++) {
+    const row = buf.getLine(y);
+    const next = buf.getLine(y + 1);
+    // Keep trailing blanks on a row that continues, or words would run together.
+    const text = row.translateToString(!(next && next.isWrapped));
+    if (row.isWrapped && lines.length) lines[lines.length - 1] += text;
+    else lines.push(text);
+    if (y === buf.viewportY) first = lines.length - 1;
+    if (y < buf.viewportY + term.rows) last = lines.length - 1;
+  }
+  const clean = lines.map((l) => l.trimEnd());
+  while (clean.length - 1 > first && !clean[clean.length - 1]) clean.pop();
+  last = Math.min(last, clean.length - 1);
+  const start = clean.slice(0, first).reduce((n, l) => n + l.length + 1, 0);
+  const screen = clean.slice(first, last + 1).join('\n');
+  return { text: clean.join('\n'), start, end: start + screen.length };
+}
+
+function openCopyMode() {
+  const t = tabs.find((x) => x.id === activeId);
+  if (!t) return;
+
+  // Already selected something in the terminal: that's the text you want.
+  if (t.term.hasSelection()) {
+    copyOut(t.term.getSelection());
+    t.term.clearSelection();
+    return;
+  }
+
+  const { text, start, end } = snapshot(t.term);
+  copyScreen = [start, end];
+  const screen = t.pane.querySelector('.xterm-screen');
+  cui.text.style.font = `${settings.fontSize}px ${settings.fontFamily}`;
+  cui.text.style.lineHeight = `${screen.clientHeight / t.term.rows}px`;
+  cui.overlay.hidden = false;
+
+  // Scroll to the screen you were looking at: with only the text above it in place,
+  // the height is exactly how far down that screen starts.
+  cui.text.value = text.slice(0, start);
+  const above = start ? cui.text.scrollHeight : 0;
+  cui.text.value = text;
+  cui.text.focus();
+  cui.text.setSelectionRange(start, start);
+  cui.text.scrollTop = above > cui.text.clientHeight ? above : 0;
+}
+
+function closeCopyMode() {
+  if (cui.overlay.hidden) return;
+  cui.overlay.hidden = true;
+  cui.text.value = '';
+  const t = tabs.find((x) => x.id === activeId);
+  if (t) t.term.focus();
+}
+
+async function copyOut(text) {
+  await api.copyText(text);
+  const n = text.split('\n').length;
+  toast(`Copied ${n} line${n === 1 ? '' : 's'}.`, false);
+}
+
+function copySelection() {
+  const { selectionStart: a, selectionEnd: b, value } = cui.text;
+  if (a === b) return false;
+  copyOut(value.slice(a, b));
+  return true;
+}
+
+// Editable so it shows a caret to select from; every edit is refused.
+cui.text.addEventListener('beforeinput', (e) => e.preventDefault());
+// On the document, because a drag often ends outside the box. The timeout lets a click
+// that clears the selection do so first.
+let copyDrag = false;
+cui.text.addEventListener('mousedown', (e) => { copyDrag = e.button === 0; });
+document.addEventListener('mouseup', () => {
+  if (copyDrag && !cui.overlay.hidden) setTimeout(copySelection, 0);
+  copyDrag = false;
+});
+
+/** Keys while copy mode is up. Anything unhandled goes to the textarea, not the shell. */
+function copyModeKey(e) {
+  const isHotkey = matchesAccel(e, parseAccel(settings.hotkeys.copyMode));
+  const isCopy = e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'c';
+  if (e.key === 'Escape') closeCopyMode();
+  else if (e.key === 'Enter') {
+    if (!copySelection()) copyOut(cui.text.value.slice(...copyScreen));
+    closeCopyMode();
+  } else if (isHotkey || isCopy) {
+    if (copySelection() || isHotkey) closeCopyMode();
+  } else if (e.key !== 'Tab') return;   // Tab would move focus back to the terminal
+  e.preventDefault();
+  e.stopPropagation();
+}
+
+// ---------------------------------------------------------------- image paste
+
+let sendingImage = false;
+
+/**
+ * Alt+V. With an image on the clipboard and a tab connected elsewhere, the image is
+ * copied there and its path pasted. Otherwise the keypress goes through untouched, so
+ * Claude Code running locally still does its own Alt+V.
+ */
+async function pasteImage() {
+  const t = tabs.find((x) => x.id === activeId);
+  if (!t || !t.alive || sendingImage) return;
+  sendingImage = true;
+  try {
+    let res = { native: true };
+    if (await api.hasImage()) {
+      toast('Sending image\u2026', false);
+      res = await api.sendImage(t.id);
+    }
+    if (!tabs.includes(t)) return;
+    if (res.error) {
+      toast(res.error);
+    } else if (res.native) {
+      el.toast.hidden = true;
+      api.writePty(t.id, '\x1bv');
+    } else {
+      t.term.paste(res.path);
+      toast(`Image sent to ${res.label}.`, false);
+    }
+  } finally {
+    sendingImage = false;
+  }
 }
 
 async function pickAndOpen() {
@@ -526,6 +678,7 @@ function openPicker() {
     closePicker();
     return;
   }
+  closeCopyMode();
 
   pickerRows = settings.profiles.map((p) => ({
     label: p.name,
@@ -628,6 +781,8 @@ const sui = {
   defaultProfile: document.getElementById('set-default-profile'),
   hkNew: document.getElementById('set-hk-new'),
   hkPick: document.getElementById('set-hk-pick'),
+  hkCopy: document.getElementById('set-hk-copy'),
+  hkImage: document.getElementById('set-hk-image'),
   global: document.getElementById('set-global'),
   pickerRoot: document.getElementById('set-picker-root'),
   defaultCwd: document.getElementById('set-default-cwd'),
@@ -749,12 +904,15 @@ function showHotkeyWarning(status) {
 }
 
 function openSettings() {
+  closeCopyMode();
   draftProfiles = settings.profiles.map((p) => ({ ...p, args: [...(p.args || [])], env: { ...(p.env || {}) } }));
   renderProfileEditor();
   renderDefaultProfileSelect();
   sui.defaultProfile.value = settings.defaultProfileId;
   sui.hkNew.value = settings.hotkeys.newDefault;
   sui.hkPick.value = settings.hotkeys.pickExe;
+  sui.hkCopy.value = settings.hotkeys.copyMode;
+  sui.hkImage.value = settings.hotkeys.pasteImage;
   sui.global.checked = !!settings.globalHotkeys;
   sui.pickerRoot.value = settings.pickerRoot;
   sui.defaultCwd.value = settings.defaultCwd;
@@ -786,7 +944,12 @@ async function saveSettings() {
   settings = await api.saveSettings({
     profiles,
     defaultProfileId: sui.defaultProfile.value,
-    hotkeys: { newDefault: sui.hkNew.value.trim(), pickExe: sui.hkPick.value.trim() },
+    hotkeys: {
+      newDefault: sui.hkNew.value.trim(),
+      pickExe: sui.hkPick.value.trim(),
+      copyMode: sui.hkCopy.value.trim(),
+      pasteImage: sui.hkImage.value.trim(),
+    },
     globalHotkeys: sui.global.checked,
     pickerRoot: sui.pickerRoot.value.trim(),
     defaultCwd: sui.defaultCwd.value.trim(),
@@ -871,7 +1034,7 @@ api.onPtyExit((id, code) => {
   const t = tabs.find((x) => x.id === id);
   if (!t) return;
   t.alive = false;
-  t.term.write(`\r\n\x1b[38;5;244m[process exited with code ${code}]\x1b[0m\r\n`);
+  t.term.write(`\r\n\x1b[38;5;244m[process exited with code ${code} \u2014 Ctrl+W closes this tab]\x1b[0m\r\n`);
   renderTabs();
 });
 
@@ -939,6 +1102,24 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
+  if (!cui.overlay.hidden) {
+    copyModeKey(e);
+    return;
+  }
+
+  if (matchesAccel(e, parseAccel(settings.hotkeys.copyMode))) {
+    e.preventDefault();
+    e.stopPropagation();
+    openCopyMode();
+    return;
+  }
+  if (matchesAccel(e, parseAccel(settings.hotkeys.pasteImage))) {
+    e.preventDefault();
+    e.stopPropagation();
+    pasteImage();
+    return;
+  }
+
   // Swallow only if a tab switch actually happened; with a single tab open the
   // keypress still belongs to the shell.
   if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && TAB_STEP[e.key] !== undefined) {
@@ -968,10 +1149,18 @@ document.addEventListener('keydown', (e) => {
     openSettings();
     return;
   }
-  if (e.ctrlKey && e.shiftKey && (e.key === 'W' || e.key === 'w')) {
+  // Firefox's close-tab keys. Bare Ctrl+W is delete-word in every shell and in Claude
+  // Code, so it only closes a tab whose process has exited -- there is nothing left to
+  // delete a word in. Ctrl+Shift+W and Ctrl+F4 close any tab.
+  const onlyCtrl = e.ctrlKey && !e.altKey && !e.metaKey;
+  const active = tabs.find((x) => x.id === activeId);
+  if (onlyCtrl && active && (
+    (e.key.toLowerCase() === 'w' && (e.shiftKey || !active.alive))
+    || (e.key === 'F4' && !e.shiftKey)
+  )) {
     e.preventDefault();
     e.stopPropagation();
-    if (activeId != null) closeTab(activeId);
+    if (!e.repeat) closeTab(active.id);
     return;
   }
   // Ctrl+Shift+N, not Ctrl+N: bare Ctrl+N is readline's next-history and vim's

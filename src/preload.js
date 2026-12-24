@@ -22,6 +22,10 @@ contextBridge.exposeInMainWorld('terman', {
   resizePty: (id, cols, rows) => ipcRenderer.send('pty:resize', id, cols, rows),
   killPty: (id) => ipcRenderer.send('pty:kill', id),
 
+  copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
+  hasImage: () => ipcRenderer.invoke('clipboard:has-image'),
+  sendImage: (id) => ipcRenderer.invoke('clipboard:send-image', id),
+
   sshStatus: () => ipcRenderer.invoke('ssh:status'),
   sshUnlockSpec: () => ipcRenderer.invoke('ssh:unlock-spec'),
 

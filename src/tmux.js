@@ -332,5 +332,6 @@ module.exports = {
   posixRunner,
   chooseSession,
   OWNER_OPT,
+  TMUX_PATH,
   SHELL_BASENAMES,
 };

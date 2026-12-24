@@ -75,7 +75,13 @@ function defaultSettings() {
     pickerRoot: msysRoot || SYS32,
     // Folder every new terminal starts in. '' means the user's home directory.
     defaultCwd: '',
-    hotkeys: { newDefault: 'Control+`', pickExe: 'Control+Shift+`' },
+    // The first two can be system-wide; the rest only ever apply inside Terman.
+    hotkeys: {
+      newDefault: 'Control+`',
+      pickExe: 'Control+Shift+`',
+      copyMode: 'Control+Shift+C',
+      pasteImage: 'Alt+V',
+    },
     globalHotkeys: true,
     // One shared ssh-agent for every tab, so a passphrase-protected key is
     // unlocked once per launch instead of once per terminal. keys: [] means
@@ -128,6 +134,8 @@ function normalize(raw) {
     hotkeys: {
       newDefault: typeof hk.newDefault === 'string' ? hk.newDefault : d.hotkeys.newDefault,
       pickExe: typeof hk.pickExe === 'string' ? hk.pickExe : d.hotkeys.pickExe,
+      copyMode: typeof hk.copyMode === 'string' ? hk.copyMode : d.hotkeys.copyMode,
+      pasteImage: typeof hk.pasteImage === 'string' ? hk.pasteImage : d.hotkeys.pasteImage,
     },
     globalHotkeys: s.globalHotkeys !== false,
     sshAgent: (() => {

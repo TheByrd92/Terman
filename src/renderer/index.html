@@ -31,6 +31,14 @@
         </div>
         <button id="empty-new" class="primary-btn">New terminal</button>
       </div>
+      <div id="copy-mode" hidden>
+        <div id="copy-bar">
+          <strong>Copy mode</strong>
+          <span>select to copy &nbsp;&middot;&nbsp; <kbd>Enter</kbd> copy and close
+            (whole screen if nothing is selected) &nbsp;&middot;&nbsp; <kbd>Esc</kbd> close</span>
+        </div>
+        <textarea id="copy-text" spellcheck="false" aria-label="Terminal text"></textarea>
+      </div>
     </main>
 
     <footer id="statusbar">
@@ -77,9 +85,17 @@
             <span>Pick an executable</span>
             <input id="set-hk-pick" type="text" spellcheck="false" placeholder="Control+Shift+`" />
           </label>
+          <label class="row">
+            <span>Copy mode (this window only)</span>
+            <input id="set-hk-copy" type="text" spellcheck="false" placeholder="Control+Shift+C" />
+          </label>
+          <label class="row">
+            <span>Paste image (this window only)</span>
+            <input id="set-hk-image" type="text" spellcheck="false" placeholder="Alt+V" />
+          </label>
           <label class="row checkbox">
             <input id="set-global" type="checkbox" />
-            <span>System-wide (work when Terman isn't focused)</span>
+            <span>First two system-wide (work when Terman isn't focused)</span>
           </label>
           <p class="hint">
             Electron accelerator syntax &mdash; e.g. <code>Control+`</code>, <code>Alt+Shift+T</code>,

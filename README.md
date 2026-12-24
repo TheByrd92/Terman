@@ -149,7 +149,10 @@ renderer* for breakpoints in `src/renderer/*` (start **Terman** first, then atta
 | Pick a profile / any exe | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>`</kbd> or the `…` button |
 | New window | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>, or just launch Terman again |
 | Settings | <kbd>Ctrl</kbd>+<kbd>,</kbd> or the gear |
-| Close current tab | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd>, the tab's `×`, or middle-click the tab |
+| Copy mode | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> |
+| Paste an image, including over ssh | <kbd>Alt</kbd>+<kbd>V</kbd> |
+| Close current tab | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> or <kbd>Ctrl</kbd>+<kbd>F4</kbd>, the tab's `×`, or middle-click the tab |
+| Close an exited or disconnected tab | <kbd>Ctrl</kbd>+<kbd>W</kbd> |
 | Group two tabs | drag one tab onto another |
 | Leave a group | drag the tab onto empty space in the tab strip |
 | Tab right / left | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>→</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>←</kbd> |
@@ -161,6 +164,44 @@ Terman is focused, and claiming <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>→</kbd> 
 take it from every other app. The combo is swallowed outright, so nothing reaches the
 shell; `Ctrl+Shift+*` is the range terminal emulators conventionally reserve, which is why
 it doesn't tread on readline or TUI keys the way <kbd>Alt</kbd>+arrow would.
+
+Bare <kbd>Ctrl</kbd>+<kbd>W</kbd> only closes a tab whose process has exited. In a live one
+it still reaches the shell, where it means delete-word.
+
+### Copy mode
+
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> freezes the terminal's text and lets you select
+from it like any text box, even when tmux or Claude Code has the mouse. The terminal keeps
+running underneath.
+
+| Key | Does |
+| --- | --- |
+| drag, double-click | selects, and copies as soon as you let go |
+| <kbd>Shift</kbd>+arrows, <kbd>Ctrl</kbd>+<kbd>A</kbd> | select from the keyboard |
+| <kbd>Enter</kbd> | copy the selection and close; with nothing selected, copy the whole screen |
+| <kbd>Esc</kbd> | close |
+
+You can scroll up through Terman's own scrollback. Inside tmux there is none — tmux keeps
+its history to itself — so scroll tmux to what you want first. If text is already selected
+in the terminal, the hotkey just copies it.
+
+### Pasting images over ssh
+
+<kbd>Alt</kbd>+<kbd>V</kbd> with a screenshot on the clipboard works in a Claude Code session
+on a remote box. Terman opens a second, short ssh connection to the same host, writes the
+image to `~/.cache/terman/images/`, and pastes that path, which Claude Code attaches. Images
+there older than a week are deleted at the next paste.
+
+| Tab | What happens |
+| --- | --- |
+| `ssh` profile | copied to the host in the profile's args |
+| `ssh` typed into a bash, WSL, PowerShell or cmd tab | Terman finds the running `ssh` and copies to its host |
+| WSL, not connected anywhere | copied into the distro |
+| Local Windows shell, or no image on the clipboard | <kbd>Alt</kbd>+<kbd>V</kbd> is passed through unchanged |
+
+The second connection can't prompt, so it needs key login — unlock your key with the SSH
+badge. The remote end needs a POSIX `sh`. If you ssh from one box on to another, the image
+lands on the first, since that's the only connection Terman can see.
 
 Tab labels follow the shell's own title (the `OSC 0`/`OSC 2` sequence), so an MSYS bash
 tab reads as its current directory. Long titles ellipsise to the available width; hover
@@ -548,7 +589,10 @@ from your machine.
   "defaultProfileId": "msys-ucrt64",
   "defaultCwd": "",                                    // folder new terminals open in
   "pickerRoot": "D:\\Utilities\\msys64",               // where the Browse row starts
-  "hotkeys": { "newDefault": "Control+`", "pickExe": "Control+Shift+`" },
+  "hotkeys": {
+    "newDefault": "Control+`", "pickExe": "Control+Shift+`",
+    "copyMode": "Control+Shift+C", "pasteImage": "Alt+V"
+  },
   "globalHotkeys": true,
   "fontSize": 14,
   "scrollback": 10000,
@@ -556,7 +600,7 @@ from your machine.
 }
 ```
 
-The dialog covers the default profile, the default folder, both hotkeys, the browse
+The dialog covers the default profile, the default folder, the hotkeys, the browse
 folder, appearance, and profile name/exe/args. Per-profile `cwd` and `env` are
 JSON-file-only — that's where `MSYSTEM` lives, which is what makes UCRT64 / MINGW64 /
 MSYS distinct rather than three copies of the same `bash.exe`.
@@ -584,7 +628,7 @@ syntax: `Control+``, `Alt+Shift+T`, `Super+1`. Saving re-registers them immediat
 is also VS Code's terminal toggle, and Terman wins while it's running. Two ways out:
 
 - pick a combo nothing else wants (`Alt+Shift+``), or
-- uncheck **System-wide**, which narrows both hotkeys to "when Terman has focus".
+- uncheck **System-wide**, which narrows both hotkeys to "when Terman has focus". Copy mode and image paste always are.
 
 If Windows refuses a registration because another app already owns it, Terman warns in
 the Settings dialog rather than failing quietly.
@@ -605,6 +649,7 @@ src/
   preload.js            contextBridge surface (contextIsolation on, no nodeIntegration)
   settings.js           load/normalize/save + first-run profile detection
   ssh-agent.js          agent lifecycle, SSH_AUTH_SOCK, key-count status
+  image-paste.js        finds where a tab is connected and copies images there
   tmux.js               tmux-backed sessions: wrapping, ownership, reaping
   renderer/             tab bar, tab groups, xterm panes, open picker, settings dialog
 build/

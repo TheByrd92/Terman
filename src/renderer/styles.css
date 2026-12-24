@@ -203,6 +203,47 @@ kbd {
 
 .primary-btn:hover { background: rgba(110, 168, 254, 0.26); }
 
+/* Copy mode: a frozen, selectable copy of the terminal laid over the live one. */
+#copy-mode {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border: 1px solid #ffd479;
+}
+
+#copy-mode[hidden] { display: none; }
+
+#copy-bar {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  padding: 3px 8px;
+  background: rgba(255, 212, 121, 0.12);
+  color: var(--fg-dim);
+  font-size: 11px;
+}
+
+#copy-bar strong { color: #ffd479; }
+
+#copy-text {
+  color-scheme: dark;
+  flex: 1;
+  min-height: 0;
+  resize: none;
+  border: 0;
+  outline: 0;
+  padding: 3px 2px 2px 5px;
+  background: transparent;
+  color: var(--fg);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+#copy-text::selection { background: rgba(110, 168, 254, 0.45); }
+
 /* ---------------------------------------------------------------- status bar */
 
 #statusbar {
